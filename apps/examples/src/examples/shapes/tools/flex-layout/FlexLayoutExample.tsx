@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import {
 	BaseFrameLikeShapeUtil,
+	Box,
 	Editor,
 	Geometry2d,
 	Group2d,
@@ -16,11 +17,14 @@ import {
 	TLShapeId,
 	TLShapePartial,
 	Tldraw,
-	TldrawUiButton,
+	TldrawUiButtonIcon,
+	TldrawUiContextualToolbar,
+	TldrawUiToolbarButton,
 	createShapeId,
 	getIndicesBetween,
 	kickoutOccludedShapes,
 	resizeBox,
+	track,
 	useEditor,
 	useValue,
 } from 'tldraw'
@@ -78,6 +82,12 @@ class FlexLayoutShapeUtil extends BaseFrameLikeShapeUtil<FlexLayoutShape> {
 					width: shape.props.w,
 					height: shape.props.h,
 					isFilled: false,
+				}),
+				new Rectangle2d({
+					width: shape.props.w,
+					height: shape.props.h,
+					isFilled: true,
+					isLabel: true,
 				}),
 			],
 		})
@@ -141,7 +151,7 @@ export default function FlexLayoutExample() {
 		<div className="tldraw__editor">
 			<Tldraw
 				shapeUtils={shapeUtils}
-				components={{ TopPanel: FlexLayoutControls }}
+				components={{ InFrontOfTheCanvas: FlexLayoutToolbar }}
 				onMount={(editor) => {
 					;(window as any).editor = editor
 					const childA = createShapeId('flex-child-a')
@@ -160,7 +170,7 @@ export default function FlexLayoutExample() {
 							x: PADDING,
 							y: PADDING,
 							parentId: FLEX_LAYOUT_ID,
-							props: { w: 96, h: 72, geo: 'rectangle' },
+							props: { w: 96, h: 72, geo: 'rectangle', fill: 'solid' },
 						},
 						{
 							id: childB,
@@ -168,14 +178,14 @@ export default function FlexLayoutExample() {
 							x: PADDING + 96 + GAP,
 							y: PADDING,
 							parentId: FLEX_LAYOUT_ID,
-							props: { w: 96, h: 72, geo: 'rectangle', color: 'blue' },
+							props: { w: 96, h: 72, geo: 'rectangle', color: 'blue', fill: 'solid' },
 						},
 						{
 							id: childC,
 							type: 'geo',
 							x: 480,
 							y: 180,
-							props: { w: 80, h: 64, geo: 'rectangle', color: 'green' },
+							props: { w: 80, h: 64, geo: 'rectangle', color: 'green', fill: 'solid' },
 						},
 					])
 					resizeFlexLayoutToChildren(editor, editor.getShape(FLEX_LAYOUT_ID) as FlexLayoutShape)
@@ -319,59 +329,60 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 	)
 }
 
-function FlexLayoutControls() {
+const FlexLayoutToolbar = track(function FlexLayoutToolbar() {
 	const editor = useEditor()
-	const direction = useValue(
-		'flex layout direction',
-		() => (editor.getShape(FLEX_LAYOUT_ID) as FlexLayoutShape | undefined)?.props.direction,
+	const shape = useValue(
+		'selected flex layout shape',
+		() => {
+			if (!editor.isIn('select.idle')) return null
+			const onlySelectedShape = editor.getOnlySelectedShape()
+			return onlySelectedShape?.type === FLEX_LAYOUT_SHAPE_TYPE
+				? (onlySelectedShape as FlexLayoutShape)
+				: null
+		},
 		[editor]
 	)
 
+	if (!shape) return null
+
 	const setDirection = (direction: FlexLayoutShape['props']['direction']) => {
 		editor.updateShape<FlexLayoutShape>({
-			id: FLEX_LAYOUT_ID,
+			id: shape.id,
 			type: FLEX_LAYOUT_SHAPE_TYPE,
 			props: { direction },
 		})
-		editor.select(FLEX_LAYOUT_ID)
+		editor.getContainer().focus()
 	}
 
-	const addShape = () => {
-		const id = createShapeId()
-		editor.createShape({
-			id,
-			type: 'geo',
-			x: 480,
-			y: 190,
-			props: { w: 80, h: 64, geo: 'rectangle', color: 'green' },
-		})
-		editor.select(id)
+	const getSelectionBounds = () => {
+		const bounds = editor.getSelectionRotatedScreenBounds()
+		if (!bounds) return undefined
+		return new Box(bounds.x, bounds.y, bounds.width, 0)
 	}
 
 	return (
-		<div className="tlui-menu flex-layout-controls">
-			<TldrawUiButton
-				type="normal"
+		<TldrawUiContextualToolbar getSelectionBounds={getSelectionBounds} label="Flex direction">
+			<TldrawUiToolbarButton
+				type="icon"
+				title="Horizontal"
 				data-testid="flex-layout.horizontal"
-				data-active={direction === 'horizontal'}
+				data-isactive={shape.props.direction === 'horizontal'}
 				onClick={() => setDirection('horizontal')}
 			>
-				Horizontal
-			</TldrawUiButton>
-			<TldrawUiButton
-				type="normal"
+				<TldrawUiButtonIcon small icon="stack-horizontal" />
+			</TldrawUiToolbarButton>
+			<TldrawUiToolbarButton
+				type="icon"
+				title="Vertical"
 				data-testid="flex-layout.vertical"
-				data-active={direction === 'vertical'}
+				data-isactive={shape.props.direction === 'vertical'}
 				onClick={() => setDirection('vertical')}
 			>
-				Vertical
-			</TldrawUiButton>
-			<TldrawUiButton type="normal" data-testid="flex-layout.add-shape" onClick={addShape}>
-				Add shape
-			</TldrawUiButton>
-		</div>
+				<TldrawUiButtonIcon small icon="stack-vertical" />
+			</TldrawUiToolbarButton>
+		</TldrawUiContextualToolbar>
 	)
-}
+})
 
 function getDesiredSize(editor: Editor, shape: FlexLayoutShape, children: TLShape[]) {
 	if (children.length === 0) {
