@@ -46,10 +46,14 @@ const overlayUtils: TLAnyOverlayUtilConstructor[] = [
 ]
 
 function pickTower(geo: TowerGeo) {
+	const cost = TOWER_STATS_BY_GEO[geo].cost
+	const gold = gold$.get()
+	console.warn('[td] pickTower', { geo, gold, cost, afford: gold >= cost })
 	// Refuse to arm a tower the player can't afford so the preview / placement
 	// flow only kicks in when a click would actually result in a tower.
-	if (gold$.get() < TOWER_STATS_BY_GEO[geo].cost) return
+	if (gold < cost) return
 	placingTower$.set(geo)
+	console.warn('[td] placingTower set', placingTower$.get())
 }
 
 function pickSelect(editor: Editor) {
