@@ -11,6 +11,8 @@ export interface Enemy {
 	speed: number
 	radius: number
 	bounty: number
+	// Absolute elapsedMs at which any active slow ends. 0 = not slowed.
+	slowedUntilMs: number
 }
 
 export interface Projectile {

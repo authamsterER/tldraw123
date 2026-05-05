@@ -1,6 +1,6 @@
 import { Circle2d, Geometry2d, OverlayUtil, TLCursorType, TLOverlay } from 'tldraw'
 import { ENEMY_CONFIG, EnemyType } from '../enemy-config'
-import { applyDamage, enemies$ } from '../game-state'
+import { applyDamage, elapsedMs$, enemies$ } from '../game-state'
 import { getPositionAtDistance } from '../path'
 
 interface TLEnemyOverlay extends TLOverlay {
@@ -12,6 +12,7 @@ interface TLEnemyOverlay extends TLOverlay {
 		hp: number
 		maxHp: number
 		radius: number
+		slowed: boolean
 	}
 }
 
@@ -26,6 +27,7 @@ export class EnemyOverlayUtil extends OverlayUtil<TLEnemyOverlay> {
 	}
 
 	override getOverlays(): TLEnemyOverlay[] {
+		const now = elapsedMs$.get()
 		return enemies$.get().map((e) => {
 			const pos = getPositionAtDistance(e.distance)
 			return {
@@ -39,6 +41,7 @@ export class EnemyOverlayUtil extends OverlayUtil<TLEnemyOverlay> {
 					hp: e.hp,
 					maxHp: e.maxHp,
 					radius: e.radius,
+					slowed: e.slowedUntilMs > now,
 				},
 			}
 		})
@@ -66,7 +69,7 @@ export class EnemyOverlayUtil extends OverlayUtil<TLEnemyOverlay> {
 		const isDark = this.editor.getColorMode() === 'dark'
 		const hoveredId = this.editor.overlays.getHoveredOverlayId()
 		for (const overlay of overlays) {
-			const { x, y, hp, maxHp, radius, type } = overlay.props
+			const { x, y, hp, maxHp, radius, type, slowed } = overlay.props
 			const cfg = ENEMY_CONFIG[type]
 			const t = Math.max(0, Math.min(1, hp / maxHp))
 
@@ -83,6 +86,19 @@ export class EnemyOverlayUtil extends OverlayUtil<TLEnemyOverlay> {
 			ctx.arc(x, y, radius * 0.55, 0, Math.PI * 2)
 			ctx.fillStyle = `rgba(0, 0, 0, ${0.15 + 0.45 * (1 - t)})`
 			ctx.fill()
+
+			// Frosty halo when slowed by Magic.
+			if (slowed) {
+				ctx.beginPath()
+				ctx.arc(x, y, radius + 4 / zoom, 0, Math.PI * 2)
+				ctx.fillStyle = 'rgba(140, 200, 255, 0.35)'
+				ctx.fill()
+				ctx.lineWidth = 1.5 / zoom
+				ctx.strokeStyle = 'rgba(180, 220, 255, 0.9)'
+				ctx.setLineDash([4 / zoom, 3 / zoom])
+				ctx.stroke()
+				ctx.setLineDash([])
+			}
 
 			// HP bar above the enemy.
 			const barW = radius * 2

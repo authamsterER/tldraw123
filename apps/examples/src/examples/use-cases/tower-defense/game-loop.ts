@@ -29,6 +29,10 @@ const ENEMY_BASE_SPEED = 65 // page units / sec
 const ENEMY_BASE_BOUNTY = 5
 const PROJECTILE_MAX_AGE_MS = 4000
 const MAGIC_AOE_RADIUS = 60
+// Magic projectiles slow enemies they hit for this long, scaling speed by
+// MAGIC_SLOW_FACTOR until the timer expires.
+const MAGIC_SLOW_DURATION_MS = 1500
+const MAGIC_SLOW_FACTOR = 0.4
 
 let lastSpawnAt = 0
 
@@ -43,7 +47,7 @@ export function runGameTick(editor: Editor, dtMs: number) {
 	const dt = dtMs / 1000
 
 	maybeSpawn(now)
-	moveEnemies(dt)
+	moveEnemies(dt, now)
 	fireTowers(editor, now)
 	moveProjectiles(dt, dtMs)
 	resolveHits()
@@ -98,17 +102,20 @@ function maybeSpawn(now: number) {
 		speed: (ENEMY_BASE_SPEED + Math.random() * 25) * cfg.speedMultiplier,
 		radius: cfg.radius,
 		bounty,
+		slowedUntilMs: 0,
 	}
 	enemies$.update((list) => [...list, enemy])
 }
 
-function moveEnemies(dt: number) {
+function moveEnemies(dt: number, now: number) {
 	const enemies = enemies$.get()
 	if (enemies.length === 0) return
 	const next: Enemy[] = []
 	let leaks = 0
 	for (const e of enemies) {
-		const distance = e.distance + e.speed * dt
+		const isSlowed = e.slowedUntilMs > now
+		const speed = isSlowed ? e.speed * MAGIC_SLOW_FACTOR : e.speed
+		const distance = e.distance + speed * dt
 		if (distance >= PATH_LENGTH) {
 			leaks++
 			continue
@@ -190,11 +197,13 @@ function resolveHits() {
 		// Projectiles whose targets vanished can keep flying until expiry.
 		return
 	}
+	const now = elapsedMs$.get()
 	const enemyById = new Map<number, Enemy>()
 	for (const e of enemies) enemyById.set(e.id, e)
 
 	const survivingProjectiles: Projectile[] = []
 	const damageByEnemyId = new Map<number, number>()
+	const slowedEnemyIds = new Set<number>()
 	for (const p of projectiles) {
 		// Use current position of the original target if still alive; otherwise
 		// look for any nearby enemy to make impacts feel responsive.
@@ -215,13 +224,14 @@ function resolveHits() {
 		}
 		if (hit) {
 			if (p.kind === 'orb') {
-				// Magic projectiles explode on impact: damage every enemy in the
-				// AOE around the impact point, and spawn a transient ring overlay.
+				// Magic projectiles explode on impact: damage and slow every
+				// enemy in the AOE, plus a transient ring overlay.
 				spawnExplosion(p.x, p.y, MAGIC_AOE_RADIUS)
 				for (const e of enemies) {
 					const pos = getPositionAtDistance(e.distance)
 					if (Math.hypot(p.x - pos.x, p.y - pos.y) <= MAGIC_AOE_RADIUS + e.radius) {
 						damageByEnemyId.set(e.id, (damageByEnemyId.get(e.id) ?? 0) + p.damage)
+						slowedEnemyIds.add(e.id)
 					}
 				}
 			} else {
@@ -234,22 +244,30 @@ function resolveHits() {
 	if (survivingProjectiles.length !== projectiles.length) {
 		projectiles$.set(survivingProjectiles)
 	}
-	if (damageByEnemyId.size === 0) return
+	if (damageByEnemyId.size === 0 && slowedEnemyIds.size === 0) return
 
 	let bountyGained = 0
+	const slowExpiry = now + MAGIC_SLOW_DURATION_MS
 	const nextEnemies: Enemy[] = []
 	for (const e of enemies) {
-		const dmg = damageByEnemyId.get(e.id)
-		if (!dmg) {
+		const dmg = damageByEnemyId.get(e.id) ?? 0
+		const slowed = slowedEnemyIds.has(e.id)
+		if (dmg === 0 && !slowed) {
 			nextEnemies.push(e)
 			continue
 		}
 		const hp = e.hp - dmg
 		if (hp <= 0) {
 			bountyGained += e.bounty
-		} else {
-			nextEnemies.push({ ...e, hp })
+			continue
 		}
+		nextEnemies.push({
+			...e,
+			hp,
+			// Slows refresh — multiple magic hits keep the effect alive rather
+			// than stacking duration.
+			slowedUntilMs: slowed ? Math.max(e.slowedUntilMs, slowExpiry) : e.slowedUntilMs,
+		})
 	}
 	enemies$.set(nextEnemies)
 	if (bountyGained > 0) gainBounty(bountyGained)
