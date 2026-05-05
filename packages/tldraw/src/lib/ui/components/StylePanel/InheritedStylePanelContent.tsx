@@ -1,11 +1,4 @@
-import {
-	SharedStyle,
-	StyleProp,
-	TLFlexShape,
-	TLFlexShapeItemProps,
-	useEditor,
-	useValue,
-} from '@tldraw/editor'
+import { SharedStyle, TLFlexShape, TLFlexShapeItemProps, useEditor, useValue } from '@tldraw/editor'
 import { useMemo } from 'react'
 import { FLEX_ITEM_DEFAULTS } from '../../../shapes/flex/flexLayout'
 import { STYLES, StyleValuesForUi } from '../../../styles'
@@ -17,26 +10,36 @@ import { StylePanelSubheading } from './StylePanelSubheading'
 type FlexItemStyleKey = keyof TLFlexShapeItemProps
 
 const flexItemStyleProps = {
-	alignSelf: StyleProp.defineEnum('tldraw:flexItemAlignSelf', {
+	alignSelf: {
+		id: 'tldraw:flexItemAlignSelf',
 		defaultValue: FLEX_ITEM_DEFAULTS.alignSelf,
-		values: ['auto', 'flex-start', 'center', 'flex-end', 'stretch'],
-	}),
-	flexGrow: StyleProp.defineEnum('tldraw:flexItemGrow', {
-		defaultValue: '0',
-		values: ['0', '1'],
-	}),
-	flexShrink: StyleProp.defineEnum('tldraw:flexItemShrink', {
-		defaultValue: '1',
-		values: ['0', '1'],
-	}),
-	flexBasis: StyleProp.defineEnum('tldraw:flexItemBasis', {
+		values: STYLES.flexAlignSelf.map((item) => item.value),
+		validate: (value: unknown) => value,
+	},
+	flexGrow: {
+		id: 'tldraw:flexItemGrow',
+		defaultValue: String(FLEX_ITEM_DEFAULTS.flexGrow),
+		values: STYLES.flexGrow.map((item) => item.value),
+		validate: (value: unknown) => value,
+	},
+	flexShrink: {
+		id: 'tldraw:flexItemShrink',
+		defaultValue: String(FLEX_ITEM_DEFAULTS.flexShrink),
+		values: STYLES.flexShrink.map((item) => item.value),
+		validate: (value: unknown) => value,
+	},
+	flexBasis: {
+		id: 'tldraw:flexItemBasis',
 		defaultValue: FLEX_ITEM_DEFAULTS.flexBasis,
-		values: ['auto', 'zero', 's', 'm', 'l'],
-	}),
-	order: StyleProp.defineEnum('tldraw:flexItemOrder', {
-		defaultValue: '0',
-		values: ['-1', '0', '1'],
-	}),
+		values: STYLES.flexBasis.map((item) => item.value),
+		validate: (value: unknown) => value,
+	},
+	order: {
+		id: 'tldraw:flexItemOrder',
+		defaultValue: String(FLEX_ITEM_DEFAULTS.order),
+		values: STYLES.flexOrder.map((item) => item.value),
+		validate: (value: unknown) => value,
+	},
 } as const
 
 /** @public @react */
@@ -62,14 +65,14 @@ export function InheritedStylePanelContent() {
 			const existing = { ...FLEX_ITEM_DEFAULTS, ...parent.props.itemProps[child.id] }
 			nextItemProps[child.id] = {
 				...existing,
-				[key]: getFlexItemValue(key, value),
+				[key]: flexItemStyleProps[key].validate(value),
 			}
 		}
 		editor.updateShape<TLFlexShape>({
 			id: parent.id,
 			type: parent.type,
 			props: {
-				itemProps: nextItemProps as TLFlexShape['props']['itemProps'],
+				itemProps: nextItemProps,
 			},
 		})
 	}
@@ -119,30 +122,6 @@ export function InheritedStylePanelContent() {
 			/>
 		</StylePanelSection>
 	)
-}
-
-function getCommonFlexParent(
-	editor: ReturnType<typeof useEditor>,
-	shapes: readonly ReturnType<typeof editor.getSelectedShapes>[number][]
-) {
-	let flexParent: TLFlexShape | null = null
-	for (const shape of shapes) {
-		const parent = editor.getShape(shape.parentId)
-		if (!parent || parent.type !== 'flex') return null
-		if (flexParent && flexParent.id !== parent.id) return null
-		flexParent = parent as TLFlexShape
-	}
-	return flexParent
-}
-
-function getFlexItemValue<T extends FlexItemStyleKey>(
-	key: T,
-	value: string
-): TLFlexShapeItemProps[T] {
-	if (key === 'flexGrow' || key === 'flexShrink' || key === 'order') {
-		return Number(value) as TLFlexShapeItemProps[T]
-	}
-	return value as TLFlexShapeItemProps[T]
 }
 
 function FlexItemPicker({

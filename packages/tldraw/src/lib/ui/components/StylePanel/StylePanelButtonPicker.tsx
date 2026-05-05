@@ -168,7 +168,7 @@ function StylePanelButtonPickerInlineInner<T extends string>(
 							data-isactive={isActive}
 							title={label}
 							style={
-								style.id === DefaultColorStyle.id
+								style === (DefaultColorStyle as StyleProp<unknown>)
 									? { color: getColorValue(colors, item.value as TLDefaultColorStyle, 'solid') }
 									: undefined
 							}

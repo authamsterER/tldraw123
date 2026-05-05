@@ -1025,19 +1025,6 @@ export class Editor extends EventEmitter<TLEventMap> {
                 parentId: TLParentId;
                 props: any;
                 rotation: number;
-                type: "flex";
-                typeName: "shape";
-                x: number;
-                y: number;
-            } | {
-                id: TLShapeId;
-                index: IndexKey;
-                isLocked: boolean;
-                meta: JsonObject;
-                opacity: number;
-                parentId: TLParentId;
-                props: any;
-                rotation: number;
                 type: "frame";
                 typeName: "shape";
                 x: number;
