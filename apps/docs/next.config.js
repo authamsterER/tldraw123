@@ -1,11 +1,13 @@
 /** @type {import('next').NextConfig} */
 
+const { resolveAssetOrigin } = require('./utils/resolve-asset-origin.js')
+
 // Configurable domain for rewrites
 const REWRITE_DOMAIN = 'tldrawdotdev.framer.website'
 
 const nextConfig = {
 	reactStrictMode: true,
-	assetPrefix: process.env.ASSET_PREFIX || undefined,
+	assetPrefix: resolveAssetOrigin(),
 	experimental: {
 		scrollRestoration: true,
 	},
