@@ -3,7 +3,6 @@ import {
 	Box,
 	Editor,
 	TLAnyOverlayUtilConstructor,
-	TLEventInfo,
 	TLShapeId,
 	TLUiComponents,
 	Tldraw,
@@ -160,23 +159,28 @@ function GameRunner() {
 		canvasEl.addEventListener('pointerdown', onPointerDownCapture, { capture: true })
 
 		// Keyboard: 1/2/3 arm a tower, Esc selects, Space restarts.
-		// Subscribe through the editor's event firehose rather than a raw
-		// document listener so the shortcuts work in embedded / iframe previews
-		// where the host document doesn't see canvas keydowns.
-		const onEditorEvent = (info: TLEventInfo) => {
-			if (info.type !== 'keyboard' || info.name !== 'key_down') return
-			if (info.metaKey || info.ctrlKey || info.altKey) return
-			if (info.key === '1') pickTower('triangle')
-			else if (info.key === '2') pickTower('rectangle')
-			else if (info.key === '3') pickTower('ellipse')
-			else if (info.key === 'Escape') pickSelect(editor)
-			else if (info.key === ' ') restartGame(editor)
+		// Listen on the editor container's owner-window with capture so the
+		// shortcuts work in embedded / iframe previews and fire before tldraw's
+		// own keyboard handlers.
+		const ownerWindow = canvasEl.ownerDocument.defaultView ?? window
+		const onKeyDown = (e: KeyboardEvent) => {
+			if (e.metaKey || e.ctrlKey || e.altKey) return
+			const target = e.target as HTMLElement | null
+			if (target?.matches('input, textarea, [contenteditable="true"]')) return
+			if (e.key === '1') pickTower('triangle')
+			else if (e.key === '2') pickTower('rectangle')
+			else if (e.key === '3') pickTower('ellipse')
+			else if (e.key === 'Escape') pickSelect(editor)
+			else if (e.key === ' ') {
+				e.preventDefault()
+				restartGame(editor)
+			} else return
 		}
-		editor.on('event', onEditorEvent)
+		ownerWindow.addEventListener('keydown', onKeyDown, { capture: true })
 
 		return () => {
 			editor.off('tick', onTick)
-			editor.off('event', onEditorEvent)
+			ownerWindow.removeEventListener('keydown', onKeyDown, { capture: true })
 			canvasEl.removeEventListener('pointerdown', onPointerDownCapture, { capture: true })
 			placingTower$.set(null)
 		}
