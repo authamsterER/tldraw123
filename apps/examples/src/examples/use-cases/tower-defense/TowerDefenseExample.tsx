@@ -159,11 +159,17 @@ function GameRunner() {
 		canvasEl.addEventListener('pointerdown', onPointerDownCapture, { capture: true })
 
 		// Keyboard: 1/2/3 arm a tower, Esc selects, Space restarts.
-		// Listen on the editor container's owner-window with capture so the
-		// shortcuts work in embedded / iframe previews and fire before tldraw's
-		// own keyboard handlers.
-		const ownerWindow = canvasEl.ownerDocument.defaultView ?? window
-		const onKeyDown = (e: KeyboardEvent) => {
+		// Attach to many targets while we debug iframe focus issues.
+		const ownerDoc = canvasEl.ownerDocument
+		const ownerWindow = ownerDoc.defaultView ?? window
+		const onKeyDown = (origin: string) => (e: KeyboardEvent) => {
+			console.warn('[td] keydown', origin, {
+				key: e.key,
+				code: e.code,
+				target: (e.target as HTMLElement | null)?.tagName,
+				gold: gold$.get(),
+				placing: placingTower$.get(),
+			})
 			if (e.metaKey || e.ctrlKey || e.altKey) return
 			const target = e.target as HTMLElement | null
 			if (target?.matches('input, textarea, [contenteditable="true"]')) return
@@ -175,12 +181,25 @@ function GameRunner() {
 				e.preventDefault()
 				restartGame(editor)
 			} else return
+			console.warn('[td] dispatched', e.key, '→', placingTower$.get())
 		}
-		ownerWindow.addEventListener('keydown', onKeyDown, { capture: true })
+		const handlerWindow = onKeyDown('window')
+		const handlerDoc = onKeyDown('doc')
+		const handlerCanvas = onKeyDown('canvas')
+		ownerWindow.addEventListener('keydown', handlerWindow, { capture: true })
+		ownerDoc.addEventListener('keydown', handlerDoc, { capture: true })
+		canvasEl.addEventListener('keydown', handlerCanvas, { capture: true })
+		console.warn('[td] keyboard listeners attached', {
+			canvasEl,
+			ownerDoc: ownerDoc.location?.href,
+			ownerWindow: ownerWindow === window,
+		})
 
 		return () => {
 			editor.off('tick', onTick)
-			ownerWindow.removeEventListener('keydown', onKeyDown, { capture: true })
+			ownerWindow.removeEventListener('keydown', handlerWindow, { capture: true })
+			ownerDoc.removeEventListener('keydown', handlerDoc, { capture: true })
+			canvasEl.removeEventListener('keydown', handlerCanvas, { capture: true })
 			canvasEl.removeEventListener('pointerdown', onPointerDownCapture, { capture: true })
 			placingTower$.set(null)
 		}
