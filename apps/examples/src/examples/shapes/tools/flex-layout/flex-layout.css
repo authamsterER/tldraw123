@@ -18,6 +18,10 @@
 	background: color-mix(in srgb, var(--tl-color-selected) 8%, transparent);
 }
 
+.flex-layout-shape[data-drop-active='true'] {
+	box-shadow: 0 0 0 2px var(--tl-color-selected);
+}
+
 .flex-layout-shape__body {
 	position: absolute;
 	inset: 0;
@@ -39,4 +43,15 @@
 	padding: 24px;
 	opacity: 0;
 	pointer-events: none;
+}
+
+.flex-layout-shape__drop-line {
+	position: absolute;
+	border-radius: 999px;
+	background: var(--tl-color-selected);
+	pointer-events: none;
+}
+
+.flex-layout-shape__drop-line[data-drop-type='out'] {
+	opacity: 0.5;
 }

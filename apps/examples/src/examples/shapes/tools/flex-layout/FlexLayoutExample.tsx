@@ -1,18 +1,25 @@
 import { useLayoutEffect, useRef } from 'react'
 import {
 	BaseFrameLikeShapeUtil,
+	Editor,
 	Geometry2d,
 	Group2d,
 	HTMLContainer,
 	RecordProps,
 	Rectangle2d,
 	T,
+	TLDragShapesInInfo,
+	TLDragShapesOutInfo,
+	TLDragShapesOverInfo,
+	TLDropShapesOverInfo,
 	TLShape,
 	TLShapeId,
 	TLShapePartial,
 	Tldraw,
 	TldrawUiButton,
 	createShapeId,
+	getIndicesBetween,
+	kickoutOccludedShapes,
 	resizeBox,
 	useEditor,
 	useValue,
@@ -25,6 +32,8 @@ const FLEX_LAYOUT_ID = createShapeId('flex-layout-example')
 
 const PADDING = 24
 const GAP = 16
+const EMPTY_WIDTH = 160
+const EMPTY_HEIGHT = 120
 
 declare module 'tldraw' {
 	export interface TLGlobalShapePropsMap {
@@ -47,7 +56,7 @@ class FlexLayoutShapeUtil extends BaseFrameLikeShapeUtil<FlexLayoutShape> {
 	}
 
 	override canResize() {
-		return true
+		return false
 	}
 
 	override canResizeChildren() {
@@ -85,6 +94,39 @@ class FlexLayoutShapeUtil extends BaseFrameLikeShapeUtil<FlexLayoutShape> {
 		return resizeBox(shape, info)
 	}
 
+	override onDragShapesIn(_shape: FlexLayoutShape, _shapes: TLShape[], _info: TLDragShapesInInfo) {
+		// Frames hint on hover and reparent on pointer-up; this example follows that pattern.
+	}
+
+	override onDragShapesOver(
+		_shape: FlexLayoutShape,
+		_shapes: TLShape[],
+		_info: TLDragShapesOverInfo
+	) {
+		// The component reads the current pointer position and draws the insertion line.
+	}
+
+	override onDragShapesOut(
+		_shape: FlexLayoutShape,
+		_shapes: TLShape[],
+		_info: TLDragShapesOutInfo
+	) {
+		// Children stay parented while dragging out. On pointer-up, tldraw kicks them out.
+	}
+
+	override onDropShapesOver(
+		shape: FlexLayoutShape,
+		shapes: TLShape[],
+		_info: TLDropShapesOverInfo
+	) {
+		const dropIndex = getDropIndex(this.editor, shape, shapes)
+		dropShapesIntoLayout(this.editor, shape, shapes, dropIndex)
+	}
+
+	override onTranslateEnd(_initialShape: FlexLayoutShape, currentShape: FlexLayoutShape) {
+		resizeFlexLayoutToChildren(this.editor, currentShape)
+	}
+
 	override getIndicatorPath(shape: FlexLayoutShape) {
 		const path = new Path2D()
 		path.rect(0, 0, shape.props.w, shape.props.h)
@@ -104,6 +146,7 @@ export default function FlexLayoutExample() {
 					;(window as any).editor = editor
 					const childA = createShapeId('flex-child-a')
 					const childB = createShapeId('flex-child-b')
+					const childC = createShapeId('flex-child-c')
 					editor.createShapes([
 						{
 							id: FLEX_LAYOUT_ID,
@@ -114,16 +157,28 @@ export default function FlexLayoutExample() {
 						{
 							id: childA,
 							type: 'geo',
+							x: PADDING,
+							y: PADDING,
 							parentId: FLEX_LAYOUT_ID,
 							props: { w: 96, h: 72, geo: 'rectangle' },
 						},
 						{
 							id: childB,
 							type: 'geo',
+							x: PADDING + 96 + GAP,
+							y: PADDING,
 							parentId: FLEX_LAYOUT_ID,
 							props: { w: 96, h: 72, geo: 'rectangle', color: 'blue' },
 						},
+						{
+							id: childC,
+							type: 'geo',
+							x: 480,
+							y: 180,
+							props: { w: 80, h: 64, geo: 'rectangle', color: 'green' },
+						},
 					])
+					resizeFlexLayoutToChildren(editor, editor.getShape(FLEX_LAYOUT_ID) as FlexLayoutShape)
 					editor.select(FLEX_LAYOUT_ID)
 					editor.zoomToFit()
 				}}
@@ -150,11 +205,20 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 			return `${child.id}:${child.x}:${child.y}:${bounds.width}:${bounds.height}`
 		})
 		.join('|')
+	const dropIndicator = useValue(
+		'flex layout drop indicator',
+		() => getDropIndicator(editor, shape, children),
+		[editor, shape.id, shape.props.direction, layoutKey]
+	)
 
 	useLayoutEffect(() => {
+		if (getIsDraggingChild(editor, shape)) return
+
 		const elm = rMeasure.current
 		if (!elm) return
 		const measureElm = elm
+
+		resizeFlexLayoutToChildren(editor, shape)
 
 		function updateChildrenFromFlexbox() {
 			const updates: TLShapePartial[] = Array.from(
@@ -182,11 +246,12 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 			observer.observe(childElm)
 		}
 		return () => observer.disconnect()
-	}, [editor, shape.id, shape.props.direction, layoutKey])
+	}, [editor, shape, layoutKey])
 
 	return (
 		<HTMLContainer
 			className="flex-layout-shape"
+			data-drop-active={!!dropIndicator}
 			style={{
 				width: shape.props.w,
 				height: shape.props.h,
@@ -220,6 +285,14 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 					)
 				})}
 			</div>
+			{dropIndicator ? (
+				<div
+					className="flex-layout-shape__drop-line"
+					data-direction={shape.props.direction}
+					data-drop-type={dropIndicator.type}
+					style={dropIndicator.style}
+				/>
+			) : null}
 		</HTMLContainer>
 	)
 }
@@ -241,6 +314,18 @@ function FlexLayoutControls() {
 		editor.select(FLEX_LAYOUT_ID)
 	}
 
+	const addShape = () => {
+		const id = createShapeId()
+		editor.createShape({
+			id,
+			type: 'geo',
+			x: 480,
+			y: 190,
+			props: { w: 80, h: 64, geo: 'rectangle', color: 'green' },
+		})
+		editor.select(id)
+	}
+
 	return (
 		<div className="tlui-menu flex-layout-controls">
 			<TldrawUiButton
@@ -259,6 +344,200 @@ function FlexLayoutControls() {
 			>
 				Vertical
 			</TldrawUiButton>
+			<TldrawUiButton type="normal" data-testid="flex-layout.add-shape" onClick={addShape}>
+				Add shape
+			</TldrawUiButton>
 		</div>
 	)
+}
+
+function getDesiredSize(editor: Editor, shape: FlexLayoutShape, children: TLShape[]) {
+	if (children.length === 0) {
+		return { w: EMPTY_WIDTH, h: EMPTY_HEIGHT }
+	}
+
+	const bounds = children.map((child) => editor.getShapeGeometry(child).bounds)
+	const totalGap = GAP * Math.max(0, children.length - 1)
+
+	if (shape.props.direction === 'horizontal') {
+		return {
+			w: bounds.reduce((sum, bounds) => sum + bounds.width, 0) + totalGap + PADDING * 2,
+			h: Math.max(...bounds.map((bounds) => bounds.height)) + PADDING * 2,
+		}
+	}
+
+	return {
+		w: Math.max(...bounds.map((bounds) => bounds.width)) + PADDING * 2,
+		h: bounds.reduce((sum, bounds) => sum + bounds.height, 0) + totalGap + PADDING * 2,
+	}
+}
+
+function getIsDraggingChild(editor: Editor, shape: FlexLayoutShape) {
+	return (
+		editor.isIn('select.translating') &&
+		editor.getSelectedShapes().some((selectedShape) => selectedShape.parentId === shape.id)
+	)
+}
+
+function getDropIndex(editor: Editor, shape: FlexLayoutShape, movingShapes: TLShape[]) {
+	const movingIds = new Set(movingShapes.map((movingShape) => movingShape.id))
+	const children = editor
+		.getSortedChildIdsForParent(shape.id)
+		.map((id) => editor.getShape(id))
+		.filter((child): child is TLShape => !!child && !movingIds.has(child.id))
+
+	const point = editor.getPointInShapeSpace(shape, editor.inputs.getCurrentPagePoint())
+	const axis = shape.props.direction === 'horizontal' ? 'x' : 'y'
+
+	for (let i = 0; i < children.length; i++) {
+		const child = children[i]
+		const bounds = editor.getShapeGeometry(child).bounds
+		const midpoint = child[axis] + (axis === 'x' ? bounds.width : bounds.height) / 2
+		if (point[axis] < midpoint) return i
+	}
+
+	return children.length
+}
+
+function dropShapesIntoLayout(
+	editor: Editor,
+	shape: FlexLayoutShape,
+	shapes: TLShape[],
+	dropIndex: number
+) {
+	const shapesToDrop = shapes.filter((movingShape) => {
+		if (movingShape.id === shape.id) return false
+		return !editor.hasAncestor(shape, movingShape.id)
+	})
+	if (shapesToDrop.length === 0) return
+
+	const movingIds = new Set(shapesToDrop.map((movingShape) => movingShape.id))
+	const remainingChildren = editor
+		.getSortedChildIdsForParent(shape.id)
+		.map((id) => editor.getShape(id))
+		.filter((child): child is TLShape => !!child && !movingIds.has(child.id))
+
+	const nextChildren = [...remainingChildren]
+	nextChildren.splice(dropIndex, 0, ...shapesToDrop)
+	const indices = getIndicesBetween(undefined, undefined, nextChildren.length)
+
+	editor.run(() => {
+		editor.reparentShapes(shapesToDrop, shape.id)
+		editor.updateShapes(
+			nextChildren.map((child, index) => ({
+				id: child.id,
+				type: child.type,
+				index: indices[index],
+			})) as TLShapePartial[]
+		)
+		resizeFlexLayoutToChildren(editor, shape)
+		kickoutOccludedShapes(
+			editor,
+			shapesToDrop.map((shape) => shape.id)
+		)
+	})
+}
+
+function resizeFlexLayoutToChildren(editor: Editor, shape: FlexLayoutShape) {
+	const desiredSize = getDesiredSize(
+		editor,
+		shape,
+		editor
+			.getSortedChildIdsForParent(shape.id)
+			.map((id) => editor.getShape(id))
+			.filter((child) => child !== undefined)
+	)
+	if (
+		Math.abs(shape.props.w - desiredSize.w) < 0.5 &&
+		Math.abs(shape.props.h - desiredSize.h) < 0.5
+	) {
+		return
+	}
+
+	editor.updateShape<FlexLayoutShape>({
+		id: shape.id,
+		type: shape.type,
+		props: desiredSize,
+	})
+}
+
+function getDropIndicator(editor: Editor, shape: FlexLayoutShape, children: TLShape[]) {
+	if (!editor.isIn('select.translating')) return null
+
+	const point = editor.getPointInShapeSpace(shape, editor.inputs.getCurrentPagePoint())
+	const isInside =
+		point.x >= 0 && point.x <= shape.props.w && point.y >= 0 && point.y <= shape.props.h
+
+	const selectedShapes = editor.getSelectedShapes()
+	const isDraggingChild = selectedShapes.some(
+		(selectedShape) => selectedShape.parentId === shape.id
+	)
+	const isDraggingOver = editor.getHintingShapeIds().includes(shape.id)
+
+	if (isDraggingOver && isInside) {
+		return {
+			type: 'in',
+			style: getDropLineStyle(editor, shape, children, getDropIndex(editor, shape, selectedShapes)),
+		} as const
+	}
+
+	if (isDraggingChild) {
+		return {
+			type: 'out',
+			style: getDropOutLineStyle(shape, point),
+		} as const
+	}
+
+	return null
+}
+
+function getDropLineStyle(
+	editor: Editor,
+	shape: FlexLayoutShape,
+	children: TLShape[],
+	dropIndex: number
+): React.CSSProperties {
+	const movingIds = new Set(editor.getSelectedShapeIds())
+	const layoutChildren = children.filter((child) => !movingIds.has(child.id))
+
+	if (shape.props.direction === 'horizontal') {
+		const x = getDropLineCoordinate(editor, layoutChildren, dropIndex, 'x', shape.props.w)
+		return { left: x - 1, top: PADDING, width: 2, height: shape.props.h - PADDING * 2 }
+	}
+
+	const y = getDropLineCoordinate(editor, layoutChildren, dropIndex, 'y', shape.props.h)
+	return { left: PADDING, top: y - 1, width: shape.props.w - PADDING * 2, height: 2 }
+}
+
+function getDropOutLineStyle(
+	shape: FlexLayoutShape,
+	point: { x: number; y: number }
+): React.CSSProperties {
+	if (shape.props.direction === 'horizontal') {
+		const x = point.x < shape.props.w / 2 ? 0 : shape.props.w
+		return { left: x - 1, top: PADDING, width: 2, height: shape.props.h - PADDING * 2 }
+	}
+
+	const y = point.y < shape.props.h / 2 ? 0 : shape.props.h
+	return { left: PADDING, top: y - 1, width: shape.props.w - PADDING * 2, height: 2 }
+}
+
+function getDropLineCoordinate(
+	editor: Editor,
+	children: TLShape[],
+	dropIndex: number,
+	axis: 'x' | 'y',
+	size: number
+) {
+	if (children.length === 0) return size / 2
+	if (dropIndex <= 0) return children[0][axis] - GAP / 2
+
+	const previous = children[Math.min(dropIndex - 1, children.length - 1)]
+	const previousBounds = editor.getShapeGeometry(previous).bounds
+	const previousEnd = previous[axis] + (axis === 'x' ? previousBounds.width : previousBounds.height)
+
+	if (dropIndex >= children.length) return previousEnd + GAP / 2
+
+	const next = children[dropIndex]
+	return (previousEnd + next[axis]) / 2
 }
