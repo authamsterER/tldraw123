@@ -106,12 +106,12 @@ class FlexLayoutShapeUtil extends BaseFrameLikeShapeUtil<FlexLayoutShape> {
 		// The component reads the current pointer position and draws the insertion line.
 	}
 
-	override onDragShapesOut(
-		_shape: FlexLayoutShape,
-		_shapes: TLShape[],
-		_info: TLDragShapesOutInfo
-	) {
-		// Children stay parented while dragging out. On pointer-up, tldraw kicks them out.
+	override onDragShapesOut(shape: FlexLayoutShape, shapes: TLShape[], _info: TLDragShapesOutInfo) {
+		const childrenToMove = shapes.filter((movingShape) => movingShape.parentId === shape.id)
+		if (!childrenToMove.length) return
+
+		this.editor.reparentShapes(childrenToMove, this.editor.getCurrentPageId())
+		resizeFlexLayoutToChildren(this.editor, shape)
 	}
 
 	override onDropShapesOver(
@@ -212,7 +212,7 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 	)
 
 	useLayoutEffect(() => {
-		if (getIsDraggingChild(editor, shape)) return
+		if (getIsDraggingSelectedChild(editor, shape)) return
 
 		const elm = rMeasure.current
 		if (!elm) return
@@ -247,6 +247,28 @@ function FlexLayoutShapeComponent({ shape }: { shape: FlexLayoutShape }) {
 		}
 		return () => observer.disconnect()
 	}, [editor, shape, layoutKey])
+
+	useLayoutEffect(() => {
+		const timer = editor.timers.setInterval(() => {
+			if (!editor.isIn('select.translating')) return
+			const selectedChildren = editor
+				.getSelectedShapes()
+				.filter((selectedShape) => selectedShape.parentId === shape.id)
+			if (!selectedChildren.length) return
+
+			const point = editor.getPointInShapeSpace(shape, editor.inputs.getCurrentPagePoint())
+			const isInside =
+				point.x >= 0 && point.x <= shape.props.w && point.y >= 0 && point.y <= shape.props.h
+			if (isInside) return
+
+			editor.run(() => {
+				editor.reparentShapes(selectedChildren, editor.getCurrentPageId())
+				resizeFlexLayoutToChildren(editor, shape)
+			})
+		}, 16)
+
+		return () => clearInterval(timer)
+	}, [editor, shape])
 
 	return (
 		<HTMLContainer
@@ -372,11 +394,25 @@ function getDesiredSize(editor: Editor, shape: FlexLayoutShape, children: TLShap
 	}
 }
 
-function getIsDraggingChild(editor: Editor, shape: FlexLayoutShape) {
-	return (
-		editor.isIn('select.translating') &&
-		editor.getSelectedShapes().some((selectedShape) => selectedShape.parentId === shape.id)
-	)
+function getIsDraggingSelectedChild(editor: Editor, shape: FlexLayoutShape) {
+	return editor.getSelectedShapes().some((selectedShape) => selectedShape.parentId === shape.id)
+}
+
+function getSelectedChildren(editor: Editor, shape: FlexLayoutShape) {
+	return editor.getSelectedShapes().filter((selectedShape) => selectedShape.parentId === shape.id)
+}
+
+function deparentSelectedChildrenOutsideLayout(editor: Editor, shape: FlexLayoutShape) {
+	if (!editor.isIn('select.translating')) return
+	const selectedChildren = getSelectedChildren(editor, shape)
+	if (selectedChildren.length === 0) return
+
+	const point = editor.getPointInShapeSpace(shape, editor.inputs.getCurrentPagePoint())
+	const isOutside = point.x < 0 || point.x > shape.props.w || point.y < 0 || point.y > shape.props.h
+	if (!isOutside) return
+
+	editor.reparentShapes(selectedChildren, editor.getCurrentPageId())
+	resizeFlexLayoutToChildren(editor, shape)
 }
 
 function getDropIndex(editor: Editor, shape: FlexLayoutShape, movingShapes: TLShape[]) {
@@ -435,6 +471,16 @@ function dropShapesIntoLayout(
 			editor,
 			shapesToDrop.map((shape) => shape.id)
 		)
+	})
+}
+
+function reparentShapesToPage(editor: Editor, flexShape: FlexLayoutShape, shapes: TLShape[]) {
+	const childrenToRemove = shapes.filter((shape) => shape.parentId === flexShape.id)
+	if (childrenToRemove.length === 0) return
+
+	editor.run(() => {
+		editor.reparentShapes(childrenToRemove, editor.getCurrentPageId())
+		resizeFlexLayoutToChildren(editor, flexShape)
 	})
 }
 
