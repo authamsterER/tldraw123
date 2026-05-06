@@ -1,0 +1,113 @@
+.image-creation-canvas {
+	position: fixed;
+	inset: 0;
+}
+
+.image-creation-canvas__panel {
+	position: absolute;
+	top: 16px;
+	left: 16px;
+	z-index: 10;
+	display: grid;
+	gap: 12px;
+	width: min(420px, calc(100% - 32px));
+	max-height: calc(100% - 32px);
+	padding: 16px;
+	overflow: auto;
+	border: 1px solid rgba(0, 0, 0, 0.08);
+	border-radius: 16px;
+	background: rgba(255, 255, 255, 0.94);
+	box-shadow: 0 16px 40px rgba(0, 0, 0, 0.16);
+	backdrop-filter: blur(12px);
+	font-family: Inter, system-ui, sans-serif;
+}
+
+.image-creation-canvas__header {
+	display: grid;
+	gap: 4px;
+	color: #111827;
+}
+
+.image-creation-canvas__header strong {
+	font-size: 16px;
+}
+
+.image-creation-canvas__header span {
+	font-size: 12px;
+	color: #6b7280;
+}
+
+.image-creation-canvas__field {
+	display: grid;
+	gap: 8px;
+	font-size: 13px;
+	font-weight: 700;
+	color: #1f2937;
+}
+
+.image-creation-canvas__field input,
+.image-creation-canvas__field select,
+.image-creation-canvas__field textarea {
+	width: 100%;
+	padding: 10px 12px;
+	border: 1px solid rgba(0, 0, 0, 0.18);
+	border-radius: 10px;
+	background: white;
+	font: inherit;
+	font-weight: 500;
+	color: #111827;
+}
+
+.image-creation-canvas__field textarea {
+	resize: vertical;
+	line-height: 1.5;
+}
+
+.image-creation-canvas__meta {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 6px 12px;
+	padding: 12px;
+	border-radius: 12px;
+	background: #f9fafb;
+	font-size: 12px;
+	line-height: 1.4;
+	color: #4b5563;
+}
+
+.image-creation-canvas__meta strong,
+.image-creation-canvas__meta span:last-child {
+	grid-column: 1 / -1;
+}
+
+.image-creation-canvas__meta strong {
+	font-size: 13px;
+	color: #111827;
+}
+
+.image-creation-canvas__button {
+	all: unset;
+	cursor: pointer;
+	padding: 11px 14px;
+	border-radius: 12px;
+	background: #2563eb;
+	color: white;
+	font-size: 13px;
+	font-weight: 800;
+	text-align: center;
+}
+
+.image-creation-canvas__button:disabled {
+	cursor: not-allowed;
+	background: #9ca3af;
+}
+
+.image-creation-canvas__status {
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: #eff6ff;
+	font-size: 12px;
+	line-height: 1.45;
+	color: #1e3a8a;
+	white-space: pre-wrap;
+}
